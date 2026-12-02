@@ -1,0 +1,213 @@
+name: Windows release build
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'Directory.Build.props'
+      - 'assets/**'
+      - 'docs/help/**'
+      - 'src/**'
+      - 'tools/**'
+  push:
+    branches: [main, ci/signpath-windows-release]
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'Directory.Build.props'
+      - 'assets/**'
+      - 'docs/help/**'
+      - 'src/**'
+      - 'tools/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Numeric product version, e.g. 1.0.1'
+        required: true
+        type: string
+      sign:
+        description: 'Request SignPath signing for the matching vX.Y.Z tag'
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Validate release input
+        id: release
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          SIGN_REQUESTED: ${{ inputs.sign }}
+        run: |
+          $version = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $env:REQUESTED_VERSION } else { '0.0.0' }
+          if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or ([version]$version).Major -gt 65535 -or ([version]$version).Minor -gt 65535 -or ([version]$version).Build -gt 65535) {
+              throw 'Use X.Y.Z with each number at most 65535 and no leading zeroes.'
+          }
+          if ($env:SIGN_REQUESTED -eq 'true' -and ($env:GITHUB_REPOSITORY -ine 'blackcancer/VBAi' -or $env:GITHUB_REF -cne "refs/tags/v$version" -or $version -eq '0.0.0')) {
+              throw 'SignPath requires a matching version tag in the upstream repository.'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Verify Windows release toolchain
+        id: toolchain
+        shell: pwsh
+        run: ./tools/ci/Get-ReleaseToolchain.ps1
+      - name: Build localized CHM help
+        shell: pwsh
+        env:
+          HHC: ${{ steps.toolchain.outputs.hhc }}
+        run: python tools/docs/build_help.py --all --compiler "$env:HHC"
+      - name: Build COM payload and unsigned installer
+        shell: pwsh
+        env:
+          VBAI_VERSION: ${{ steps.release.outputs.version }}
+          MSBUILD: ${{ steps.toolchain.outputs.msbuild }}
+          ISCC: ${{ steps.toolchain.outputs.iscc }}
+        run: |
+          ./tools/Prepare-Release.ps1 -Version $env:VBAI_VERSION -OutputDirectory dist/ci-release -MSBuildPath $env:MSBUILD
+          ./tools/installer/Build-Installer.ps1 -Version $env:VBAI_VERSION -PackageDirectory dist/ci-release/package -CompilerPath $env:ISCC -OutputDirectory dist/ci-unsigned -Unsigned
+          $path = 'dist/ci-unsigned/build-receipt.json'
+          $receipt = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
+          $receipt.SourceCommit = $env:GITHUB_SHA
+          $receipt.SourceRef = $env:GITHUB_REF
+          $receipt.WorkflowRun = $env:GITHUB_RUN_ID
+          $receipt.WorkflowAttempt = $env:GITHUB_RUN_ATTEMPT
+          $receipt | ConvertTo-Json | Set-Content -LiteralPath $path -Encoding utf8
+      - name: Upload unsigned CI candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VBAi-unsigned-ci-${{ steps.release.outputs.version }}
+          path: dist/ci-unsigned/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Pass the built payload to the protected signing job
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && vars.VBAI_SIGNPATH_ENABLED == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VBAi-signing-payload
+          path: dist/ci-release/package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Reject a signing request while signing is disabled
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && vars.VBAI_SIGNPATH_ENABLED != 'true' }}
+        shell: pwsh
+        run: throw 'SignPath signing is disabled; only an unsigned CI candidate was built.'
+
+  sign:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && vars.VBAI_SIGNPATH_ENABLED == 'true' && github.repository == 'blackcancer/VBAi' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: windows-2025
+    timeout-minutes: 130
+    environment: signpath-production
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VBAI_VERSION: ${{ needs.build.outputs.version }}
+      SIGNPATH_WORK: dist/ci-signpath
+    steps:
+      - name: Validate protected signing configuration
+        shell: pwsh
+        env:
+          SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          SIGNPATH_UNINSTALLER: ${{ vars.SIGNPATH_UNINSTALLER_CONFIGURATION }}
+          SIGNPATH_SETUP: ${{ vars.SIGNPATH_SETUP_CONFIGURATION }}
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ($env:GITHUB_REF -cne "refs/tags/v$env:VBAI_VERSION") { throw 'Signing requires the matching release tag.' }
+          foreach ($key in 'SIGNPATH_ORG','SIGNPATH_PROJECT','SIGNPATH_POLICY','SIGNPATH_UNINSTALLER','SIGNPATH_SETUP','SIGNPATH_TOKEN') {
+              if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { throw "Protected signing configuration is missing $key." }
+          }
+          if ($env:SIGNPATH_UNINSTALLER -eq $env:SIGNPATH_SETUP) { throw 'Configure distinct SignPath artifact definitions.' }
+      - name: Check out tagged sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download payload from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: VBAi-signing-payload
+          path: dist/ci-release/package
+      - name: Locate Inno Setup
+        id: inno
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf) -or [version]([Diagnostics.FileVersionInfo]::GetVersionInfo($iscc).FileVersionRaw) -lt [version]'6.7') { throw 'Inno Setup 6.7 or newer is required.' }
+          "iscc=$iscc" >> $env:GITHUB_OUTPUT
+      - name: Prepare the standalone Inno uninstaller
+        shell: pwsh
+        env:
+          ISCC: ${{ steps.inno.outputs.iscc }}
+        run: ./tools/ci/Invoke-SignPathSetup.ps1 -Stage PrepareUninstaller -Version $env:VBAI_VERSION -WorkDirectory $env:SIGNPATH_WORK -PackageDirectory dist/ci-release/package -CompilerPath $env:ISCC
+      - name: Stage the uninstaller for SignPath
+        id: uninstaller
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VBAi-signpath-input-uninstaller
+          path: dist/ci-signpath/input/uninstaller/VBAi-Uninstaller.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Request uninstaller signature
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_UNINSTALLER_CONFIGURATION }}
+          github-artifact-id: ${{ steps.uninstaller.outputs.artifact-id }}
+          wait-for-completion: 'true'
+          wait-for-completion-timeout-in-seconds: '3000'
+          output-artifact-directory: dist/ci-signpath/signed/uninstaller
+      - name: Embed the signed uninstaller
+        shell: pwsh
+        env:
+          ISCC: ${{ steps.inno.outputs.iscc }}
+        run: ./tools/ci/Invoke-SignPathSetup.ps1 -Stage AssembleSetup -Version $env:VBAI_VERSION -WorkDirectory $env:SIGNPATH_WORK -PackageDirectory dist/ci-release/package -CompilerPath $env:ISCC
+      - name: Stage the assembled Setup for SignPath
+        id: setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VBAi-signpath-input-setup
+          path: dist/ci-signpath/input/setup/VBAi-Setup-win-x64.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Request Setup signature
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_CONFIGURATION }}
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: 'true'
+          wait-for-completion-timeout-in-seconds: '3000'
+          output-artifact-directory: dist/ci-signpath/signed/setup
+      - name: Verify signatures and generate release metadata
+        shell: pwsh
+        run: ./tools/ci/Invoke-SignPathSetup.ps1 -Stage Verify -Version $env:VBAI_VERSION -WorkDirectory $env:SIGNPATH_WORK
+      - name: Upload verified candidate without publishing a release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VBAi-signed-candidate-${{ needs.build.outputs.version }}
+          path: dist/ci-signpath/verified/
+          if-no-files-found: error
+          retention-days: 30

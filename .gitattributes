@@ -1,2 +1,5 @@
 # Preserve upstream license and notice bytes for manifest verification.
 assets/third-party/** -text
+
+# The help translation catalogs authenticate the reviewed French source bytes.
+docs/help/fr-FR/manual.json text eol=crlf

@@ -54,3 +54,52 @@ and [Inno signed uninstallers](https://jrsoftware.org/ishelp/topic_setup_signedu
 
 After approval, add the provider's required attribution and the real named roles
 to this policy. Until then, VBAi does not claim SignPath sponsorship.
+
+## GitHub Actions candidate workflow
+
+[Windows release build](../.github/workflows/windows-release.yml) compiles all
+13 CHM editions, builds the Windows x64 COM payload and uploads an unsigned
+installer, checksum and build receipt. Changes to release inputs are built
+without signing. The default CI version (0.0.0) is for smoke builds only. To try
+a release version manually, use **Run workflow**, enter `X.Y.Z` and leave
+`sign` unchecked. The workflow does not publish GitHub Releases, create tags,
+or install the add-in into a native VBA host.
+
+The `windows-2025` runner must have MSBuild x64, the Visual C++ toolchain,
+Office 15 PIAs, the .NET Framework 4.8 SDK and Inno Setup 6.7 or newer.
+The workflow uses HTML Help Workshop if installed; otherwise it extracts a
+SHA-256-pinned copy of the archived Microsoft bootstrapper. The pinned
+French manual's CRLF checkout is intentional: all translations authenticate
+those exact reviewed bytes.
+
+### Enable signing only after SignPath approval
+
+The proposed two-stage Inno build needs validation with the Foundation. Do not
+enable this job or represent it as working with live SignPath until the project
+and both artifact configurations are approved.
+
+1. Create a protected GitHub environment named `signpath-production`. Limit
+   deployment to protected release tags, require review according to the
+   approved policy, and restrict who can create matching tags. Confirm that
+   the chosen tag points to a reviewed commit on the protected release history.
+2. Link the SignPath GitHub trusted build system and configure two ZIP artifact
+   definitions with one PE at the archive root: `VBAi-Uninstaller.exe` and
+   `VBAi-Setup-win-x64.exe`, respectively. Enforce the real product metadata
+   and the Foundation's approval policy on both signing requests. Confirm
+   SignPath accepts the generation and embedding steps in this workflow.
+3. In the protected environment set the `SIGNPATH_API_TOKEN` secret and the
+   `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`,
+   `SIGNPATH_UNINSTALLER_CONFIGURATION` and `SIGNPATH_SETUP_CONFIGURATION`
+   variables. Do not store the API token as a repository variable. Set the
+   repository variable `VBAI_SIGNPATH_ENABLED` to `true` only after approval.
+4. Run the workflow on the matching `vX.Y.Z` tag with `sign` selected. Inno
+   emits the standalone uninstaller for the first signing request; the workflow
+   validates its returned signature, feeds it back into Inno, and submits the
+   resulting Setup separately. The verified result includes fresh checksums
+   and a signing receipt. A denied, missing or timed-out signing request
+   produces no verified artifact.
+5. Independently install the candidate on disposable Windows and verify the
+   installed uninstaller, the 1.0.0 upgrade path, and the updater's approved
+   publisher policy. The workflow does not qualify those scenarios. Publish
+   manually only after reviewing the artifacts and evidence. Do not replace
+   the published unsigned 1.0.0 installer in place.

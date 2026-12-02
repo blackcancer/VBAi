@@ -11,6 +11,8 @@
 AppId=VBAi.win-x64
 AppName=VBAi
 AppVersion={#ProductVersion}
+VersionInfoProductName=VBAi
+VersionInfoProductTextVersion={#ProductVersion}
 AppPublisher=VBAi contributors
 AppPublisherURL=https://github.com/blackcancer/VBAi
 AppSupportURL=https://github.com/blackcancer/VBAi/issues
@@ -38,6 +40,9 @@ AlwaysRestart=no
 SignTool=vbai
 SignedUninstaller=yes
 SignedUninstallerDir={#SetupOutputDirectory}\signed-uninstaller
+#elif defined(SignPathUninstallerDirectory)
+SignedUninstaller=yes
+SignedUninstallerDir={#SignPathUninstallerDirectory}
 #else
 SignedUninstaller=no
 #endif
