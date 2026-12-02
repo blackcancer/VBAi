@@ -98,6 +98,7 @@ switch ($Stage) {
         $receipt = [ordered]@{
             Product = 'VBAi'; Version = $Version; Architecture = 'win-x64'; SourceCommit = $env:GITHUB_SHA; SourceRef = $env:GITHUB_REF
             WorkflowRun = $env:GITHUB_RUN_ID; WorkflowAttempt = $env:GITHUB_RUN_ATTEMPT
+            SetupSigningRequest = $env:SIGNPATH_SETUP_REQUEST; UninstallerSigningRequest = $env:SIGNPATH_UNINSTALLER_REQUEST
             SetupSha256 = $hash; SetupSigner = $setupSignature.SignerCertificate.Subject
             UninstallerSha256 = Get-Sha256 $signedUninstaller; UninstallerSigner = $uninstallerSignature.SignerCertificate.Subject
             SignatureValidation = 'TRUSTED_AND_TIMESTAMPED'; NativeInstallation = 'NOT_RUN'; InstalledUninstaller = 'NOT_RUN'

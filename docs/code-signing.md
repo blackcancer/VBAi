@@ -59,7 +59,8 @@ to this policy. Until then, VBAi does not claim SignPath sponsorship.
 
 [Windows release build](../.github/workflows/windows-release.yml) compiles all
 13 CHM editions, builds the Windows x64 COM payload and uploads an unsigned
-installer, checksum and build receipt. Changes to release inputs are built
+installer, checksum and build receipt. It also checks that Inno can emit the
+standalone unsigned uninstaller. Changes to release inputs are built
 without signing. The default CI version (0.0.0) is for smoke builds only. To try
 a release version manually, use **Run workflow**, enter `X.Y.Z` and leave
 `sign` unchecked. The workflow does not publish GitHub Releases, create tags,
