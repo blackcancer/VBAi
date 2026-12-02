@@ -66,8 +66,9 @@ a release version manually, use **Run workflow**, enter `X.Y.Z` and leave
 or install the add-in into a native VBA host.
 
 The `windows-2025` runner must have MSBuild x64, the Visual C++ toolchain,
-Office 15 PIAs, the .NET Framework 4.8 SDK and Inno Setup 6.7 or newer.
-The workflow uses HTML Help Workshop if installed; otherwise it extracts a
+Office 15 PIAs and the .NET Framework 4.8 SDK. The workflow provisions the
+upstream Inno Setup 6.7.1 installer by SHA-256 and Authenticode on both jobs.
+It uses HTML Help Workshop if installed; otherwise it extracts a
 SHA-256-pinned copy of the archived Microsoft bootstrapper. The pinned
 French manual's CRLF checkout is intentional: all translations authenticate
 those exact reviewed bytes.

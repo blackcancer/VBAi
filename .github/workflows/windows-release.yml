@@ -148,8 +148,7 @@ jobs:
         id: inno
         shell: pwsh
         run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
-          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf) -or [version]([Diagnostics.FileVersionInfo]::GetVersionInfo($iscc).FileVersionRaw) -lt [version]'6.7') { throw 'Inno Setup 6.7 or newer is required.' }
+          $iscc = ./tools/ci/Install-InnoCompiler.ps1
           "iscc=$iscc" >> $env:GITHUB_OUTPUT
       - name: Prepare the standalone Inno uninstaller
         shell: pwsh

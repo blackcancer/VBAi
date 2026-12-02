@@ -4,9 +4,6 @@ $pf86 = ${env:ProgramFiles(x86)}
 $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
 $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe' | Select-Object -First 1
 if (-not $msbuild -or -not (Test-Path -LiteralPath $msbuild -PathType Leaf)) { throw 'Visual Studio MSBuild x64 and the C++ x64 toolset are required.' }
-$iscc = Join-Path $pf86 'Inno Setup 6\ISCC.exe'
-if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup is missing from the runner.' }
-if ([version]([Diagnostics.FileVersionInfo]::GetVersionInfo($iscc).FileVersionRaw) -lt [version]'6.7') { throw 'Inno Setup 6.7 or newer is required.' }
 $tlbexp = Join-Path $pf86 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\TlbExp.exe'
 if (-not (Test-Path -LiteralPath $tlbexp -PathType Leaf)) { throw '.NET Framework 4.8 x64 TlbExp is missing.' }
 $pia = Join-Path $pf86 'Microsoft Visual Studio\Shared\Visual Studio Tools for Office\PIA\Office15'
@@ -35,5 +32,6 @@ if (-not (Test-Path -LiteralPath $hhc -PathType Leaf)) {
     if ($compiler.Count -ne 1) { throw 'Expected exactly one hhc.exe in the verified archive.' }
     $hhc = $compiler[0].FullName
 }
+$iscc = & (Join-Path $PSScriptRoot 'Install-InnoCompiler.ps1')
 "msbuild=$msbuild","iscc=$iscc","hhc=$hhc" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
 Write-Host "MSBuild: $msbuild; Inno Setup: $iscc; HTML Help: $hhc"
