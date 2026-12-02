@@ -87,8 +87,9 @@ and both artifact configurations are approved.
 2. Link the SignPath GitHub trusted build system and configure two ZIP artifact
    definitions with one PE at the archive root: `VBAi-Uninstaller.exe` and
    `VBAi-Setup-win-x64.exe`, respectively. Enforce the real product metadata
-   and the Foundation's approval policy on both signing requests. Confirm
-   SignPath accepts the generation and embedding steps in this workflow.
+   and the Foundation's approval policy on both signing requests. The version
+   metadata emitted by Inno uses trailing spaces; verify how SignPath normalizes
+   the fields. Confirm that SignPath accepts both the generation and embedding steps.
 3. In the protected environment set the `SIGNPATH_API_TOKEN` secret and the
    `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`,
    `SIGNPATH_UNINSTALLER_CONFIGURATION` and `SIGNPATH_SETUP_CONFIGURATION`
@@ -101,7 +102,10 @@ and both artifact configurations are approved.
    and a signing receipt. A denied, missing or timed-out signing request
    produces no verified artifact.
 5. Independently install the candidate on disposable Windows and verify the
-   installed uninstaller, the 1.0.0 upgrade path, and the updater's approved
-   publisher policy. The workflow does not qualify those scenarios. Publish
-   manually only after reviewing the artifacts and evidence. Do not replace
-   the published unsigned 1.0.0 installer in place.
+   installed uninstaller and a manual upgrade from 1.0.0. The 1.0.0 updater
+   has no pinned publisher certificate, so it will reject even a correctly
+   signed installer. The signing receipt records the signer-certificate SHA-256
+   for maintainer review; it must not grant trust or change the updater policy.
+   Test automatic updates separately from a build shipped with an explicitly
+   approved pin. The workflow does not qualify those scenarios or publish an
+   update. Do not replace the published unsigned 1.0.0 installer in place.

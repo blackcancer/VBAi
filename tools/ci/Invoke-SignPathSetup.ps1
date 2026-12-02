@@ -27,8 +27,12 @@ function Assert-Signature([string]$Path) {
 }
 function Assert-Metadata([string]$Path) {
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
-    if ($info.ProductName -cne 'VBAi' -or $info.ProductVersion -cne $Version) {
-        throw "Unexpected VBAi product metadata: $Path ($($info.ProductName), $($info.ProductVersion))"
+    # Inno's version resource uses space-padded fields.
+    $padding = [char[]]@(' ', [char]0)
+    $name = ([string]$info.ProductName).TrimEnd($padding)
+    $productVersion = ([string]$info.ProductVersion).TrimEnd($padding)
+    if ($name -cne 'VBAi' -or $productVersion -cne $Version) {
+        throw "Unexpected VBAi product metadata: $Path ($name, $productVersion)"
     }
 }
 function Invoke-Inno([string]$Output) {
@@ -100,7 +104,9 @@ switch ($Stage) {
             WorkflowRun = $env:GITHUB_RUN_ID; WorkflowAttempt = $env:GITHUB_RUN_ATTEMPT
             SetupSigningRequest = $env:SIGNPATH_SETUP_REQUEST; UninstallerSigningRequest = $env:SIGNPATH_UNINSTALLER_REQUEST
             SetupSha256 = $hash; SetupSigner = $setupSignature.SignerCertificate.Subject
+            SetupSignerCertificateSha256 = $setupSignature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
             UninstallerSha256 = Get-Sha256 $signedUninstaller; UninstallerSigner = $uninstallerSignature.SignerCertificate.Subject
+            UninstallerSignerCertificateSha256 = $uninstallerSignature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
             SignatureValidation = 'TRUSTED_AND_TIMESTAMPED'; NativeInstallation = 'NOT_RUN'; InstalledUninstaller = 'NOT_RUN'
         }
         [IO.File]::WriteAllText((Join-Path $result 'signing-receipt.json'), ($receipt | ConvertTo-Json))
