@@ -67,6 +67,7 @@ switch ($Stage) {
         Assert-Metadata $candidate
         if ((Get-AuthenticodeSignature -LiteralPath $candidate).Status -ne 'NotSigned') { throw 'Expected an unsigned uninstaller.' }
         [IO.File]::WriteAllText($receiptPath, $uninstaller.Name)
+        Write-Host 'Inno produced the expected standalone unsigned uninstaller.'
     }
     'AssembleSetup' {
         $name = Read-UninstallerName
@@ -112,3 +113,7 @@ switch ($Stage) {
         [IO.File]::WriteAllText((Join-Path $result 'signing-receipt.json'), ($receipt | ConvertTo-Json))
     }
 }
+
+# Standalone generation expects ISCC to return 2. Do not propagate that
+# expected native result to the GitHub Actions PowerShell shell wrapper.
+exit 0
